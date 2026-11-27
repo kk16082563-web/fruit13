@@ -1,0 +1,380 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Image Classifier</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: linear-gradient(135deg,#0f172a,#1e293b);
+    color: white;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+
+.container {
+    width: 100%;
+    max-width: 500px;
+    background: #1e293b;
+    padding: 30px;
+    border-radius: 20px;
+    box-shadow: 0 10px 40px #0005;
+    text-align: center;
+}
+
+h1 {
+    color: #60a5fa;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    color: #94a3b8;
+    margin-bottom: 25px;
+}
+
+.upload-box {
+    border: 2px dashed #3b82f6;
+    padding: 25px;
+    border-radius: 15px;
+    cursor: pointer;
+    background: #0f172a;
+    transition: .3s;
+}
+
+.upload-box:hover {
+    background: #172554;
+}
+
+.upload-box input {
+    display: none;
+}
+
+.upload-icon {
+    font-size: 45px;
+}
+
+#preview {
+    display: none;
+    max-width: 100%;
+    max-height: 300px;
+    margin: 20px auto;
+    border-radius: 15px;
+    border: 3px solid #3b82f6;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    margin-top: 15px;
+    border: none;
+    border-radius: 12px;
+    background: #2563eb;
+    color: white;
+    font-size: 17px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: .3s;
+}
+
+button:hover {
+    background: #1d4ed8;
+}
+
+button:disabled {
+    background: #475569;
+    cursor: not-allowed;
+}
+
+.result {
+    background: #0f172a;
+    padding: 20px;
+    border-radius: 15px;
+    margin-top: 25px;
+    text-align: left;
+}
+
+.result h3 {
+    color: #60a5fa;
+    text-align: center;
+}
+
+.prediction {
+    margin: 15px 0;
+}
+
+.prediction-info {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 7px;
+}
+
+.bar {
+    height: 10px;
+    background: #334155;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.fill {
+    height: 100%;
+    background: linear-gradient(90deg,#2563eb,#38bdf8);
+    width: 0%;
+    transition: width .4s;
+}
+
+#status {
+    color: #94a3b8;
+    margin-top: 15px;
+    font-size: 14px;
+}
+
+.footer {
+    color: #64748b;
+    margin-top: 25px;
+    font-size: 12px;
+}
+
+#best-result {
+    display: none;
+    background: #172554;
+    border: 1px solid #3b82f6;
+    padding: 15px;
+    margin-top: 20px;
+    border-radius: 12px;
+    text-align: center;
+}
+
+#best-result h2 {
+    color: #38bdf8;
+    margin: 8px 0;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>🤖 AI Image Classifier</h1>
+
+    <p class="subtitle">
+        ระบบจำแนกภาพด้วย Teachable Machine
+    </p>
+
+    <label class="upload-box" for="imageInput">
+        <div class="upload-icon">📁</div>
+        <h3>เลือกไฟล์ภาพ</h3>
+        <p style="color:#94a3b8">
+            คลิกเพื่อเลือกรูปภาพจากอุปกรณ์
+        </p>
+        <input
+            type="file"
+            id="imageInput"
+            accept="image/*"
+        >
+    </label>
+
+    <img id="preview" alt="ภาพตัวอย่าง">
+
+    <button id="predictBtn" onclick="predictImage()" disabled>
+        🔍 วิเคราะห์ภาพ
+    </button>
+
+    <div id="best-result">
+        ผลการทำนายที่มีความมั่นใจสูงสุด
+        <h2 id="best-name">-</h2>
+        <h2 id="best-percent">0%</h2>
+    </div>
+
+    <div class="result">
+        <h3>📊 Prediction Results</h3>
+
+        <div id="label-container">
+            <p style="text-align:center;color:#64748b">
+                กรุณาเลือกภาพเพื่อเริ่มต้น
+            </p>
+        </div>
+    </div>
+
+    <div id="status">
+        สถานะ: รอเลือกภาพ
+    </div>
+
+    <div class="footer">
+        Powered by TensorFlow.js & Teachable Machine
+    </div>
+
+</div>
+
+<script>
+const URL = "./my_model/";
+
+let model;
+let selectedImage = null;
+
+// โหลดโมเดล AI
+async function loadModel() {
+    const status = document.getElementById("status");
+
+    try {
+        status.innerText = "สถานะ: กำลังโหลดโมเดล AI...";
+
+        model = await tmImage.load(
+            URL + "model.json",
+            URL + "metadata.json"
+        );
+
+        status.innerText = "สถานะ: พร้อมใช้งาน";
+    } catch (error) {
+        console.error(error);
+        status.innerText =
+            "ไม่สามารถโหลดโมเดลได้ กรุณาตรวจสอบไฟล์โมเดล";
+    }
+}
+
+// เลือกภาพ
+document.getElementById("imageInput")
+.addEventListener("change", function(event) {
+
+    const file = event.target.files[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+        alert("กรุณาเลือกไฟล์รูปภาพเท่านั้น");
+        this.value = "";
+        return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+
+        const preview = document.getElementById("preview");
+
+        preview.onload = function() {
+            selectedImage = preview;
+
+            document.getElementById("predictBtn").disabled = !model;
+
+            document.getElementById("status").innerText =
+                "สถานะ: เลือกภาพเรียบร้อยแล้ว";
+
+            document.getElementById("best-result").style.display =
+                "none";
+
+            document.getElementById("label-container").innerHTML =
+                '<p style="text-align:center;color:#64748b">กดปุ่มวิเคราะห์ภาพ</p>';
+        };
+
+        preview.src = e.target.result;
+        preview.style.display = "block";
+    };
+
+    reader.readAsDataURL(file);
+});
+
+// วิเคราะห์ภาพ
+async function predictImage() {
+
+    if (!model || !selectedImage) {
+        alert("กรุณาเลือกภาพก่อน");
+        return;
+    }
+
+    const button = document.getElementById("predictBtn");
+    const status = document.getElementById("status");
+
+    try {
+        button.disabled = true;
+        button.innerText = "⏳ กำลังวิเคราะห์...";
+        status.innerText = "สถานะ: กำลังประมวลผลภาพ";
+
+        const prediction = await model.predict(selectedImage);
+
+        // เรียงผลจากเปอร์เซ็นต์มากไปน้อย
+        prediction.sort((a, b) =>
+            b.probability - a.probability
+        );
+
+        const labelContainer =
+            document.getElementById("label-container");
+
+        labelContainer.innerHTML = "";
+
+        prediction.forEach(item => {
+
+            const percent =
+                (item.probability * 100).toFixed(2);
+
+            const div = document.createElement("div");
+            div.className = "prediction";
+
+            const info = document.createElement("div");
+            info.className = "prediction-info";
+
+            const name = document.createElement("span");
+            name.textContent = item.className;
+
+            const value = document.createElement("span");
+            value.textContent = percent + "%";
+
+            info.appendChild(name);
+            info.appendChild(value);
+
+            const bar = document.createElement("div");
+            bar.className = "bar";
+
+            const fill = document.createElement("div");
+            fill.className = "fill";
+            fill.style.width = percent + "%";
+
+            bar.appendChild(fill);
+            div.appendChild(info);
+            div.appendChild(bar);
+
+            labelContainer.appendChild(div);
+        });
+
+        // แสดงผลลัพธ์ที่มีความมั่นใจสูงสุด
+        document.getElementById("best-name").innerText =
+            prediction[0].className;
+
+        document.getElementById("best-percent").innerText =
+            (prediction[0].probability * 100).toFixed(2) + "%";
+
+        document.getElementById("best-result").style.display =
+            "block";
+
+        status.innerText = "สถานะ: วิเคราะห์ภาพสำเร็จ";
+
+    } catch (error) {
+        console.error(error);
+        status.innerText = "เกิดข้อผิดพลาดในการวิเคราะห์";
+    }
+
+    button.disabled = false;
+    button.innerText = "🔍 วิเคราะห์ภาพ";
+}
+
+// เริ่มโหลดโมเดลเมื่อเปิดหน้าเว็บ
+loadModel();
+
+</script>
+
+</body>
+</html>
